@@ -9,7 +9,7 @@ DEVICE = torch.device("cpu")
 EVAL_EVERY = 1000
 TEST_GAMES = 25
 NUM_EPISODES = 10000
-DONE_VALUE = -10000
+DONE_VALUE = 10000
 LAMDA = 0.8
 ALPHA_MIN = 0.0001
 GAMMA = 0.99
@@ -28,10 +28,10 @@ class Agent:
     def epsilon_update(self, epsiode):
         if self.epsilon == self.min_epsilon:
             return
-        self.epsilon = max(self.min_epsilon, 1 / ((epsiode + 1) ** (1/np.e)))
+        self.epsilon = max(self.min_epsilon, 1 / ((epsiode + 1) ** (1/3)))
 
     def calculate_value(self, obs, weights):
-        return np.dot(obs, weights) if self.piece == O else -np.dot(obs, weights)
+        return np.dot(obs, weights)
 
     def reset_history(self):
         self.history = []
@@ -51,13 +51,13 @@ class RandomAgent(Agent):
         s = env.obs()
         actions = env.available_actions()
         a = np.random.choice(actions)
-        sp, done = env.move(a)
+        env.move(a)
 
 class ValueAgent(Agent):
     def __init__(self, piece, search_depth=2, start_epsilon=1.0, min_epsilon=0.01):
         super().__init__(piece, start_epsilon, min_epsilon)
         self.search_depth = search_depth
-        self.best_val = 0
+        self.real_val = None
 
     def pick_random_move(self, env, weights):
         s = env.obs()
@@ -69,55 +69,80 @@ class ValueAgent(Agent):
 
     def move(self, env, weights):
         self.ply = 0
-        self.nodes = 0
         self.best_action = -1
+        self.real_val = None
 
         s = env.obs()
 
         if np.random.rand() < self.epsilon:
-            self.pick_random_move(env, weights)
+            V = self.calculate_value(s, weights)
+            a = np.random.choice(env.available_actions())
+            self.add_history(s, V, a)
+            env.move(a)
             return
+        
+        is_min_root = (self.piece == X)
 
-        for d in range(1, self.search_depth + 1):
-            self.nodes = 0
-            val = self.negamax(env, d, weights, -np.inf, np.inf)
-            if abs(val) < 9000:
-                self.best_val = val
-    
-        self.add_history(s, self.best_val, self.best_action)
+        val = self.search(env, self.search_depth, weights, -np.inf, np.inf, is_min_root)
+
+        if self.real_val:
+            val = self.real_val
+
+        self.add_history(s, val, self.best_action)
         env.move(self.best_action)
 
-    def negamax(self, env, depth, weights, alpha, beta):
-        self.nodes += 1
-
+    def search(self, env, depth, weights, alpha, beta, is_min):
         if env.is_terminal():
-            outcome = env.winner
-            if outcome == 0:
-                return 0
-            self.best_value = 0.0
-            return DONE_VALUE + self.ply
-
-        if depth == 0:
-            return self.calculate_value(env.obs(), weights)
-
-        best = -np.inf
-        for a in env.available_actions():
-            st = env.copy_board()
-            self.ply += 1
-            env.move(a)
-            score = -self.negamax(env, depth - 1, weights, -beta, -alpha)
-            env.restore_board(st)
-            self.ply -= 1
+            r_O = env.winner
+            if r_O == 0:
+                return 0.0
             
-            if score > best:
-                best = score
-                if self.ply == 0:
-                    self.best_action = a
-
-            if score > alpha:
-                alpha = score
-                if alpha >= beta:
-                    break
+            self.real_val = np.dot(env.obs(), weights)
+            return r_O * (DONE_VALUE - self.ply)
         
-        return best
+        if depth == 0:
+            return np.dot(env.obs(), weights)
+        
+        if is_min:
+            min_eval = np.inf
+            best_a = None
+            for a in env.available_actions():
+                st = env.copy_board()
+                env.move(a)
+                self.ply += 1
+                eval = self.search(env, depth - 1, weights, alpha, beta, False)
+                self.ply -= 1
+                env.restore_board(st)
+                if eval <= min_eval:
+                    min_eval = eval
+                    best_a = a
+                
+                beta = min(beta, eval)
+                if beta <= alpha:
+                    break
+            if self.ply == 0:
+                self.best_action = best_a
+            return min_eval
+        else:
+            max_eval = -np.inf
+            for a in env.available_actions():
+                st = env.copy_board()
+                env.move(a)
+                self.ply += 1
+                eval = self.search(env, depth - 1, weights, alpha, beta, True)
+                self.ply -= 1
+                env.restore_board(st)
+
+                if eval >= max_eval:
+                    max_eval = eval
+                    best_a = a
+
+                alpha = max(alpha, eval)
+                if beta <= alpha:
+                    break
+            if self.ply == 0:
+                self.best_action = best_a
+            return max_eval
+            
+        
 

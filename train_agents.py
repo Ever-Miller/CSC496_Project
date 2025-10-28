@@ -7,14 +7,15 @@ from tic_tac_toe import TicTacToe
 from models import *
 from agents import *
 
+np.random.seed(57)
 O, X = 1, -1
 WEIGHT_PATH = "tictactoe_weights.npy"
 DEVICE = torch.device("cpu")
 EVAL_EVERY = 500
 TEST_GAMES = 25
-NUM_EPISODES = 2000
+NUM_EPISODES = 5000
 DONE_VALUE = -10000
-LAMDA = 0.8
+LAMDA = 0.1
 ALPHA_MIN = 0.0001
 GAMMA = 0.99
 
@@ -44,7 +45,7 @@ def eval_vs_random(env, weights):
     wins = draws = losses = 0
     for g in range(TEST_GAMES):
         agent_piece = O if g % 2 == 0 else X
-        A_test = ValueAgent(agent_piece, search_depth=5, start_epsilon=0.0, min_epsilon=0.0)
+        A_test = ValueAgent(agent_piece, search_depth=10, start_epsilon=0.0, min_epsilon=0.0)
         A_eval = RandomAgent(X if agent_piece == O else O)
 
         env.reset()
@@ -58,7 +59,7 @@ def eval_vs_random(env, weights):
         r = env.winner
         wins += (r == agent_piece)
         draws += (r == 0)
-        losses+= (r == -agent_piece)
+        losses += (r == -agent_piece)
     
     return (wins / TEST_GAMES) * 100
 
@@ -74,6 +75,7 @@ def plot_deltas(A1_deltas, A2_deltas):
     plt.show()
 
 def train_td():
+    np.random.seed(42)
     T = TicTacToe()
     weights = np.load(WEIGHT_PATH)
     A1 = ValueAgent(O, search_depth=2)
@@ -96,18 +98,12 @@ def train_td():
             if T.is_terminal():
                 break
 
-        winner = T.winner
-        r1 = r2 = 0
-        if winner == O:
-            r1 = 1
-        elif winner == X:
-            r1 = -1
-        r2 = -r1    
+        r = T.winner
 
-        alpha = max(ALPHA_MIN, 0.01/((episode+1)**(1/3)))
+        alpha = max(ALPHA_MIN, 0.01/((episode+1) ** (1/2)))
 
-        A1_deltas[episode] = td_lamda_update(A1, r1, weights, alpha=alpha)
-        A2_deltas[episode] = td_lamda_update(A2, r2, weights, alpha=alpha)
+        A1_deltas[episode] = td_lamda_update(A1, r, weights, alpha=alpha)
+        A2_deltas[episode] = td_lamda_update(A2, r, weights, alpha=alpha)
         A1.epsilon_update(episode)
         A2.epsilon_update(episode)
 

@@ -42,7 +42,6 @@ class TicTacToe:
         return np.flatnonzero(self.board == 0)
     
     def update_winner(self):
-        side = self.turn
         b = self.board.reshape(3, 3)
         # Rows and cols
         for i in range(3):
