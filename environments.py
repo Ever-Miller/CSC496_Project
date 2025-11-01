@@ -20,7 +20,7 @@ class TicTacToe:
         self.board = np.zeros(9)
         self.turn = O
         self.winner = None
-        self.obs_size = 27
+        self.obs_size = 28
         self.action_size = 9
 
     def copy_board(self):
@@ -36,7 +36,7 @@ class TicTacToe:
         o = (b == 1).astype(np.float32)
         x = (b == -1).astype(np.float32)
         e = (b == 0).astype(np.float32)
-        return np.concatenate([o, x, e], axis=0) 
+        return np.concatenate([[self.turn], o, x, e], axis=0) 
     
     def available_actions(self):
         return np.flatnonzero(self.board == 0)

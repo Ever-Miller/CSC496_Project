@@ -30,8 +30,14 @@ class Agent:
             return
         self.epsilon = max(self.min_epsilon, 1 / ((episode + 1) ** (1/3)))
 
+    
     def calculate_value(self, obs, weights):
-        return np.dot(obs, weights)
+        if isinstance(weights, np.ndarray):
+            return np.dot(obs, weights)
+        elif isinstance(weights, nn.Module):
+            with torch.no_grad():
+                obs = torch.tensor(obs, dtype=torch.float32)
+                return weights(obs).squeeze().item()
 
     def reset_history(self):
         self.history = []
@@ -89,11 +95,11 @@ class ValueAgent(Agent):
             if r_O == 0:
                 return 0.0
             
-            self.real_val = np.dot(env.obs(), self.weights)
+            self.real_val = self.calculate_value(env.obs(), self.weights)
             return (-DONE_VALUE + self.ply)
         
         if depth == 0:
-            return np.dot(env.obs(), self.weights)
+            return self.calculate_value(env.obs(), self.weights)
         
         max_eval = -np.inf
         best_a = None
