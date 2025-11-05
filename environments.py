@@ -90,7 +90,8 @@ class TicTacToe:
         self.board[a] = self.turn
         self.turn = -self.turn
         self.update_winner()
-        return (self.obs(), self.is_terminal())
+        r = self.winner
+        return (self.obs(), r, self.is_terminal())
 
     def print_board(self, board = []):
         if len(board) == 0:

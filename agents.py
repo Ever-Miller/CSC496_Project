@@ -127,3 +127,30 @@ class ValueAgent(Agent):
         return max_eval
         
 
+class DQNAgent(Agent):
+    def __init__(self, piece, buffer):
+        self.exp_buffer = buffer
+        self.total_reward = 0
+    
+    @torch.no_grad()
+    def play_step(self, net, env, device='cpu'):
+        done_reward = None
+        s = torch.tensor(np.array(env.obs())).to(device)
+
+        if np.random.rand() < self.epsilon:
+            a = np.random.choice(env.available_actions())
+        else:
+            q_vals = net(s)
+            _, act = torch.max(q_vals, dim=1)
+            a = int(act.item())
+
+        sp, r, d = env.move(a)
+        self.total_reward += r
+
+        exp = (s, a, r, sp, d)
+        self.exp_buffer.append(exp)
+        if d:
+            done_reward = self.total_reward
+        
+        return done_reward
+

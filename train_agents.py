@@ -5,6 +5,7 @@ import torch.nn.functional as F
 from torch.optim.lr_scheduler import LinearLR, CosineAnnealingLR, SequentialLR
 import matplotlib.pyplot as plt
 import math
+import collections
 
 from environments import TicTacToe
 from models import *
@@ -23,6 +24,7 @@ DONE_VALUE = 10000
 LAMDA = 0.1
 ALPHA_MIN = 0.0001
 WARMUP_STEPS = 500
+
 
 
 def td_lamda_update_linear(agent, r, weights, alpha, lamda=LAMDA):
@@ -209,6 +211,12 @@ def train_td(value_model="linear"):
 
     plot_all_deltas(A1_deltas, A2_deltas, lamdas, smooth_window)
     #plot_deltas(A1_deltas, A2_deltas)
+        
+
+
+
+
+
 
 def reset_weights_td(value_model):
     env = TicTacToe()
