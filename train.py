@@ -1,61 +1,112 @@
 import numpy as np
 from environments import *
-from sb3_contrib import MaskablePPO
-from sb3_contrib.common.wrappers import ActionMasker
-from stable_baselines3.common.evaluation import evaluate_policy
+from stable_baselines3 import DQN
 from stable_baselines3.common.monitor import Monitor
-from stable_baselines3.common.vec_env import DummyVecEnv
+from stable_baselines3.common.vec_env import SubprocVecEnv
+from stable_baselines3.common.callbacks import BaseCallback
+import gymnasium as gym
+import torch
+from torch import nn
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+policy_kwargs = {"activation_fn": nn.ReLU, "net_arch": [128, 128, 128]}
+
+def linear_schedule(start, end):
+    def _fn(progress_remaining):
+        return end + (start - end) * progress_remaining
+    return _fn
+
+START_LR = 1e-4
+END_LR   = 1e-6
+
+class WinRateCallback(BaseCallback):
+    def __init__(self, eval_freq: int = 10_000, n_eval_episodes: int = 200, verbose: int = 0):
+        super().__init__(verbose)
+        self.eval_freq = eval_freq
+        self.n_eval_episodes = n_eval_episodes
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.eval_freq == 0:
+            stats = eval_wdl(self.model, n_episodes=self.n_eval_episodes, deterministic=True)
+            self.model.logger.record("eval/win_rate", stats["win_rate"])
+            self.model.logger.record("eval/draw_rate", stats["draw_rate"])
+            self.model.logger.record("eval/loss_rate", stats["loss_rate"])
+            self.model.logger.record("eval/avg_len", stats["avg_len"])
+            if self.verbose:
+                print(f"[eval] win={stats['win_rate']:.3f} draw={stats['draw_rate']:.3f} "
+                      f"loss={stats['loss_rate']:.3f} len={stats['avg_len']:.2f}")
+        return True
+
+def eval_wdl(model, n_episodes=200, deterministic=True):
+    env = MaskIllegalActionEnv(SelfPlayTicTacToe(opponent=RandomOpponent(), start_random=True))
+    wins = draws = losses = 0
+    lengths = []
+    for _ in range(n_episodes):
+        obs, _ = env.reset()
+        done = False
+        steps = 0
+        while not done:
+            action, _ = model.predict(obs, deterministic=deterministic)
+            obs, r, term, trunc, _ = env.step(int(action))
+            steps += 1
+            done = term or trunc
+        lengths.append(steps)
+        # Prefer winner/agent_player if available; fallback to reward sign
+        if hasattr(env.unwrapped, "winner") and hasattr(env.unwrapped, "agent_player"):
+            w = env.unwrapped.winner
+            me = env.unwrapped.agent_player
+            if w == me: wins += 1
+            elif w == -me: losses += 1
+            else: draws += 1
+        else:
+            if r > 0: wins += 1
+            elif r < 0: losses += 1
+            else: draws += 1
+    env.close()
+    total = max(1, wins + draws + losses)
+    return {
+        "win_rate": wins / total,
+        "draw_rate": draws / total,
+        "loss_rate": losses / total,
+        "avg_len": float(np.mean(lengths)),
+        "episodes": total,
+    }
+
 
 def mask_fn(env):
-    m = np.zeros(env.action_space.n, dtype=bool)
-    m[legal_moves(env.unwrapped.board)] = True
-    return m
+    return env.unwrapped.legal_mask()
 
 def make_env(opponent, start_random=True):
     def _f():
-        env = SelfPlayTicTacToe(opponent=opponent, start_random=start_random)
-        env = ActionMasker(env, mask_fn)
-        return Monitor(env)
+        base = SelfPlayTicTacToe(opponent=opponent, start_random=start_random)
+        return Monitor(MaskIllegalActionEnv(base))
     return _f
 
-def make_snapshot(model):
-    # any env with same spaces works; it won't be trained
-    snap_env = DummyVecEnv([make_env(RandomOpponent(), start_random=True)])
-    snap = MaskablePPO("MlpPolicy", snap_env, device="cpu", verbose=1, learning_rate=3e-4, n_steps=512, batch_size=256)
-    snap.set_parameters(model.get_parameters(), exact_match=True)
-    snap.policy.set_training_mode(False)
-    return snap
+def make_thunk(seed_offset: int = 0):
+    def _init():
+        env = SelfPlayTicTacToe(opponent=RandomOpponent(), start_random=True)
+        env.reset(seed=1234 + seed_offset)
+        return MaskIllegalActionEnv(env)
+    return _init
 
 if __name__ == "__main__":
-    base_opponent = RandomOpponent()
-    env = DummyVecEnv([make_env(base_opponent)])
+    n_envs = 8
+    vec_env = SubprocVecEnv([make_thunk(i) for i in range(n_envs)])  # parallel
 
-    model = MaskablePPO("MlpPolicy", env, verbose=1, learning_rate=3e-4, n_steps=512, batch_size=256, device='cpu')
+    policy_kwargs = dict(activation_fn=nn.ReLU, net_arch=[32, 32, 32, 32, 32])
+    model = DQN(
+        "MlpPolicy",
+        vec_env,
+        policy_kwargs=policy_kwargs,
+        learning_rate=linear_schedule(START_LR, END_LR),
+        buffer_size=10000,
+        batch_size=256,
+        train_freq=1,
+        learning_starts=5_000,
+        gamma=0.95,
+        device=device,
+        tensorboard_log="./tensorboard_logs/"
+    )
 
-    total_iter = 20
-    steps_per = 10000
-
-    for i in range(1, total_iter+1):
-        model.learn(total_timesteps=steps_per, reset_num_timesteps=False, progress_bar=True)
-
-        snapshot = make_snapshot(model)
-        new_opp = FrozenPolicyOpponent(snapshot, deterministic=True)
-        env.envs[0].env.unwrapped.set_opponent(new_opp)
-
-        eval_env_rand = ActionMasker(SelfPlayTicTacToe(opponent=RandomOpponent(), start_random=True), mask_fn)
-        rand_mean, _ = evaluate_policy(model, eval_env_rand, n_eval_episodes=100, deterministic=True)
-
-        eval_env_snap = ActionMasker(SelfPlayTicTacToe(opponent=new_opp, start_random=True), mask_fn)
-        snap_mean, _ = evaluate_policy(model, eval_env_snap, n_eval_episodes=100, deterministic=True)
-
-        print(f"Iter {i:02d} | vs random meanR={rand_mean:.3f} | vs snapshot meanR={snap_mean:.3f}")
-
-    test_env = ActionMasker(SelfPlayTicTacToe(opponent=RandomOpponent(), start_random=True), mask_fn)
-    obs, _ = test_env.reset()
-    done = False
-    while not done:
-        a, _ = model.predict(obs, deterministic=True)
-        obs, r, term, trunc, _ = test_env.step(a)
-        test_env.render()
-        done = term or trunc
-    print("Final reward:", r)
+    callback = WinRateCallback(eval_freq=10000, n_eval_episodes=200, verbose=1)
+    model.learn(total_timesteps=500000, tb_log_name="DQN_07", callback=callback)

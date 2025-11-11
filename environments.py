@@ -1,6 +1,7 @@
 import numpy as np
+import torch
 import gymnasium as gym
-from agents import RandomOpponent, FrozenPolicyOpponent
+from agents import RandomOpponent, FrozenPolicyOpponent, board_to_vec
 
 O, X = 1, -1
 
@@ -27,25 +28,26 @@ def legal_moves(board: np.ndarray):
 
     
 class SelfPlayTicTacToe(gym.Env):
-    metadata = {"render.modes": ["human"]}
-
     def __init__(self, opponent=None, start_random=True):
         super().__init__()
-        self.observation_space = gym.spaces.Box(low=-1.0, high=1.0, shape=(9,), dtype=np.float32)
+        self.observation_space = gym.spaces.Box(low=0.0, high=1.0, shape=(27,), dtype=np.float32)
         self.action_space = gym.spaces.Discrete(9)
         self.opponent = opponent if opponent is not None else RandomOpponent()
         self.start_random = start_random
         self.board = np.zeros(9, dtype=np.int8)
         self.agent_player = +1
-        self.current_player = +1
         self.winner = None
-        self.last_info = {}
+
+    def legal_mask(self):
+        m = np.zeros(9, dtype=bool)
+        m[self.board == 0] = True
+        return m
 
     def set_opponent(self, opponent):
         self.opponent = opponent
 
     def _obs(self):
-        return (self.board * self.agent_player).astype(np.float32)
+        return board_to_vec(self.board, self.agent_player)
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
@@ -62,29 +64,25 @@ class SelfPlayTicTacToe(gym.Env):
     def step(self, action):
         terminated = False
         truncated = False
-        reward = 0.0
+        reward = -0.1
 
         agent_move = int(action)
-        if agent_move not in legal_moves(self.board):
-            self.winner = -self.agent_player
-            terminated = True
-            return self._obs(), -1.0, terminated, truncated, {"illegal_move": True}
 
         self.board[agent_move] = self.agent_player
         self.winner = check_winner(self.board)
         if self.winner is not None:
-            reward = 1.0 if self.winner == self.agent_player else 0.0
+            reward = 10.0 if self.winner == self.agent_player else 0.0
             terminated = True
-            return self._obs(), reward, terminated, truncated, {}
+            return self._obs(), reward, terminated, truncated, {"Winner": self.winner, "agent_player": self.agent_player}
 
         opp_move = self.opponent.act(self.board.copy(), player_sign=-self.agent_player)
         self.board[opp_move] = -self.agent_player
         self.winner = check_winner(self.board)
         if self.winner is not None:
-            reward = -1.0 if self.winner == -self.agent_player else 0.0
+            reward = -10.0 if self.winner == -self.agent_player else 0.0
             terminated = True
 
-        return self._obs(), reward, terminated, truncated, {}
+        return self._obs(), reward, terminated, truncated, {"Winner": self.winner, "agent_player": self.agent_player}
 
     def render(self):
         symbols = {+1: "X", -1: "O", 0: " "}
@@ -95,54 +93,43 @@ class SelfPlayTicTacToe(gym.Env):
         print("\n-+-+-\n".join(rows))
 
 
-class TicTacToe(gym.Env):
-    metadata = {"render.modes": ["human"]}
+class MaskIllegalActionEnv(gym.Wrapper):
+    def __init__(self, env: SelfPlayTicTacToe):
+        super().__init__(env)
 
-    def __init__(self, player):
-        super().__init__()
-        self.observation_space = gym.spaces.Box(low=-1.0, high=1.0, shape=(9,), dtype=np.float32)
-        self.action_space = gym.spaces.Discrete(9)
-        self.board = np.zeros(9, dtype=np.int8)
-        self.agent_player = player
-        self.current_player = +1
-        self.winner = None
-        self.last_info = {}
-
-    def _obs(self):
-        return (self.board * self.agent_player).astype(np.float32)
-    
-
-    def reset(self, seed=None, options=None):
-        super().reset(seed=seed)
-        self.board[:] = 0
-        self.winner = None
-        self.current_player = +1
-        return self._obs(), {}
-    
     def step(self, action):
-        terminated = False
-        truncated = False
-        reward = 0.0
-
-        agent_move = int(action)
-        if agent_move not in legal_moves(self.board):
-            self.winner = -self.agent_player
-            terminated = True
-            return self._obs(), -1.0, terminated, truncated, {"illegal_move": True}
-
-        self.board[agent_move] = self.agent_player
-        self.winner = check_winner(self.board)
-        if self.winner is not None:
-            reward = 1.0 if self.winner == self.agent_player else 0.0
-            terminated = True
-            return self._obs(), reward, terminated, truncated, {}
-
-        return self._obs(), reward, terminated, truncated, {}
+        mask = self.env.legal_mask()
+        if not mask[int(action)]:
+            legal = np.flatnonzero(mask)
+            action = int(np.random.choice(legal))
+        return self.env.step(action)
     
-    def render(self):
-        symbols = {+1: "X", -1: "O", 0: " "}
-        rows = []
-        for r in range(3):
-            row = [symbols[int(self.board[3*r + c])] for c in range(3)]
-            rows.append("|".join(row))
-        print("\n-+-+-\n".join(rows))
+    def legal_mask(self):
+        return self.env.legal_mask()
+    
+    @property
+    def winner(self):
+        return self.env.winner
+    
+    @property
+    def agent_player(self):
+        return self.env.agent_player
+    
+
+
+class RewardEnv(gym.Wrapper):
+    def __init__(self, env, reward_model):
+        super().__init__(env)
+        self.reward_model = reward_model
+        self._last_obs = None
+
+    def reset(self, **kwargs):
+        self._last_obs, info = self.env.reset()
+        return self._last_obs, info
+
+    def step(self, action):
+        with torch.no_grad():
+            r = float(self.reward_model(torch.as_tensor(self._last_obs, dtype=torch.float32)))
+        obs, _, terminated, truncated, info = self.env.step(action)
+        self._last_obs = obs
+        return obs, r, terminated, truncated, info

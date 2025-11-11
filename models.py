@@ -1,35 +1,56 @@
 import numpy as np
 import torch
 import torch.nn as nn
+from stable_baselines3 import DQN
 
-class DQN(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim, activation=nn.ReLU):
+
+class RewardLinearModel(nn.Module):
+    def __init__(self, obs_dim):
         super().__init__()
+        self.theta = nn.Parameter(torch.randn(obs_dim))
 
-        self.net = nn.Sequential(
-            nn.Linear(input_dim, hidden_dim),
-            activation(),
-            nn.Linear(hidden_dim, hidden_dim),
-            activation(),
-            nn.Linear(hidden_dim, output_dim)
-        )
-    
     def forward(self, x):
-        return self.net(x)
+        return torch.dot(self.theta, x)
+    
+    def get_weights(self):
+        return self.theta.detach().numpy()
     
 
-class ValueNet(nn.Module):
-    def __init__(self, input_dim, output_dim, hidden_dim):
-        super().__init__()
 
-        self.net = nn.Sequential(
-            nn.Linear(input_dim, hidden_dim),
-            nn.ReLU(),
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.ReLU(),
-            nn.Linear(hidden_dim, output_dim),
-            nn.Tanh()
-        )
+class SoftmaxPolicyFromDQN:
+    def __init__(self, dqn_model: DQN, temp=1.0):
+        self.m = dqn_model
+        self.temp = temp
     
-    def forward(self, x): return self.net(x)
+    @torch.no_grad()
+    def q_values(self, obs):
+        policy = self.m.policy
+        obs_t, _ = policy.obs_to_tensor(obs)
+        q = policy.q_net(obs_t).squeeze(0).cpu().numpy()
+        return q
 
+    @torch.no_grad()
+    def get_action_probs(self, obs, legal_mask):
+        q = self.q_values(obs)
+        mask = np.asarray(legal_mask, dtype=bool)
+
+        q = np.where(mask, q, -1e9)
+
+        z = q.max()
+        logits = (q - z) / self.temp
+        expv = np.exp(logits)
+        expv = np.where(mask, expv, 0.0)
+        s = expv.sum()
+        if not np.isfinite(s) or s <= 0:
+            ids = np.flatnonzero(mask)
+            p = np.zeros_like(q)
+            p[ids] = 1.0 / max(1, len(ids))
+            return p
+        return expv / s
+
+    @torch.no_grad()
+    def sample_action(self, obs, legal_mask, deterministic=False):
+        probs = self.get_action_probs(obs, legal_mask)
+        if deterministic:
+            return int(np.argmax(probs))
+        return int(np.random.choice(len(probs), p=probs))
