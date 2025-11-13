@@ -30,7 +30,7 @@ def legal_moves(board: np.ndarray):
 class SelfPlayTicTacToe(gym.Env):
     def __init__(self, opponent=None, start_random=True):
         super().__init__()
-        self.observation_space = gym.spaces.Box(low=0.0, high=1.0, shape=(27,), dtype=np.float32)
+        self.observation_space = gym.spaces.Box(low=0.0, high=1.0, shape=(36,), dtype=np.float32)
         self.action_space = gym.spaces.Discrete(9)
         self.opponent = opponent if opponent is not None else RandomOpponent()
         self.start_random = start_random
@@ -67,8 +67,8 @@ class SelfPlayTicTacToe(gym.Env):
         reward = -0.1
 
         agent_move = int(action)
-
         self.board[agent_move] = self.agent_player
+
         self.winner = check_winner(self.board)
         if self.winner is not None:
             reward = 10.0 if self.winner == self.agent_player else 0.0
@@ -77,6 +77,7 @@ class SelfPlayTicTacToe(gym.Env):
 
         opp_move = self.opponent.act(self.board.copy(), player_sign=-self.agent_player)
         self.board[opp_move] = -self.agent_player
+        
         self.winner = check_winner(self.board)
         if self.winner is not None:
             reward = -10.0 if self.winner == -self.agent_player else 0.0
@@ -107,6 +108,9 @@ class MaskIllegalActionEnv(gym.Wrapper):
     def legal_mask(self):
         return self.env.legal_mask()
     
+    def set_opponent(self, opponent):
+        return self.env.set_opponent(opponent)
+    
     @property
     def winner(self):
         return self.env.winner
@@ -126,6 +130,9 @@ class RewardEnv(gym.Wrapper):
     def reset(self, **kwargs):
         self._last_obs, info = self.env.reset()
         return self._last_obs, info
+    
+    def set_opponent(self, opponent):
+        return self.env.set_opponent(opponent)
 
     def step(self, action):
         with torch.no_grad():

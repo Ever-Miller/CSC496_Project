@@ -4,16 +4,20 @@ import torch.nn as nn
 from stable_baselines3 import DQN
 
 
-class RewardLinearModel(nn.Module):
-    def __init__(self, obs_dim):
+class RewardModel(nn.Module):
+    def __init__(self, obs_dim, hidden_dim):
         super().__init__()
-        self.theta = nn.Parameter(torch.randn(obs_dim))
+        self.net = nn.Sequential(
+            nn.Linear(obs_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(), 
+            nn.Linear(hidden_dim, 1),
+            nn.Tanh()
+        )
 
     def forward(self, x):
-        return torch.dot(self.theta, x)
-    
-    def get_weights(self):
-        return self.theta.detach().numpy()
+        return self.net(x)
     
 
 
