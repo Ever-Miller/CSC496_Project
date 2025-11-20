@@ -86,7 +86,7 @@ class SelfPlayTicTacToe(gym.Env):
         return self._obs(), reward, terminated, truncated, {"winner": self.winner, "agent_player": self.agent_player}
 
     def render(self):
-        symbols = {+1: "X", -1: "O", 0: " "}
+        symbols = {+1: "O", -1: "X", 0: " "}
         rows = []
         for r in range(3):
             row = [symbols[int(self.board[3*r + c])] for c in range(3)]
@@ -126,6 +126,11 @@ class RewardEnv(gym.Wrapper):
         super().__init__(env)
         self.reward_model = reward_model
         self._last_obs = None
+
+    def get_reward(self):
+        with torch.no_grad():
+            r = float(self.reward_model(torch.as_tensor(self._last_obs, dtype=torch.float32)))
+        return r
 
     def reset(self, **kwargs):
         self._last_obs, info = self.env.reset()
