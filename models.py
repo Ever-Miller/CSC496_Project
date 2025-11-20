@@ -25,6 +25,9 @@ class SoftmaxPolicyFromDQN:
     def __init__(self, dqn_model: DQN, temp=1.0):
         self.m = dqn_model
         self.temp = temp
+
+    def update_model(self, model):
+        self.model = model
     
     @torch.no_grad()
     def q_values(self, obs):

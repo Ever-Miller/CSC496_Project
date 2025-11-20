@@ -1,0 +1,86 @@
+from environments import *
+from models import *
+from stable_baselines3 import DQN
+import torch.nn as nn
+import pickle
+
+class Trajectory:
+    def __init__(self, states, actions=None):
+        self.states = states 
+        self.actions = actions
+
+    def __len__(self):
+        return len(self.states)
+
+def legal_moves(board: np.ndarray):
+    return np.flatnonzero(board == 0)
+
+policy_kwargs = {"net_arch": [64, 64], "activation_fn": nn.ReLU}
+def lr_schedule(progress_remaining):
+    initial_lr = 1e-3
+    final_lr = 1e-5
+    return initial_lr * (final_lr / initial_lr)**(1 - progress_remaining)
+    
+def train_expert():
+    env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
+    expert_model = DQN("MlpPolicy", env, verbose=1, device="cpu", learning_rate=lr_schedule, 
+                    policy_kwargs=policy_kwargs, tensorboard_log="./tensorboard_logs")
+    expert_model.learn(total_timesteps=150_000, tb_log_name="expert_adapt", progress_bar=True)
+    expert_model.save("expert_dqn")
+
+
+def test_wr():
+    env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
+    expert = DQN.load("expert_dqn", env=env)
+    dqn = SoftmaxPolicyFromDQN(expert)
+    total = 100
+
+    wins = losses = draws = 0
+    for _ in range(total):
+        obs = None
+        done = False
+
+        obs, _ = env.reset()
+        while not done:
+            probs = dqn.get_action_probs(obs, legal_mask=env.legal_mask())
+            a = int(np.argmax(probs))
+            obs, r, done, _, info = env.step(int(a))
+
+        winner, piece = info["winner"], info["agent_player"]
+        if winner == 0:
+            draws += 1
+        elif winner == piece:
+            wins += 1
+        else:
+            losses += 1
+    
+    return {"win_rate": wins / total, "draw_rate": draws / total, "loss_rate": losses / total}
+
+def gather_trajectories(N):
+    env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
+    expert = DQN.load("expert_dqn", env=env)
+    dqn = SoftmaxPolicyFromDQN(expert)
+
+    trajs = []
+    n = 0
+    while n < N:
+        obs = None
+        done = False
+        states = []
+        actions = []
+
+        obs, _ = env.reset()
+        states.append(obs)
+        while not done:
+            probs = dqn.get_action_probs(obs, legal_mask=env.legal_mask())
+            a = np.random.choice(9, p=probs)
+            obs, r, done, _, info = env.step(int(a))
+            states.append(obs)
+            actions.append(a)
+
+        if info["winner"] == info["agent_player"]:
+            trajs.append(Trajectory(states, actions))
+            n += 1
+    
+    with open("expert_traj_TTT.pkl", "wb") as f:
+        pickle.dump(trajs, f)

@@ -73,7 +73,7 @@ class SelfPlayTicTacToe(gym.Env):
         if self.winner is not None:
             reward = 10.0 if self.winner == self.agent_player else 0.0
             terminated = True
-            return self._obs(), reward, terminated, truncated, {"Winner": self.winner, "agent_player": self.agent_player}
+            return self._obs(), reward, terminated, truncated, {"winner": self.winner, "agent_player": self.agent_player}
 
         opp_move = self.opponent.act(self.board.copy(), player_sign=-self.agent_player)
         self.board[opp_move] = -self.agent_player
@@ -83,7 +83,7 @@ class SelfPlayTicTacToe(gym.Env):
             reward = -10.0 if self.winner == -self.agent_player else 0.0
             terminated = True
 
-        return self._obs(), reward, terminated, truncated, {"Winner": self.winner, "agent_player": self.agent_player}
+        return self._obs(), reward, terminated, truncated, {"winner": self.winner, "agent_player": self.agent_player}
 
     def render(self):
         symbols = {+1: "X", -1: "O", 0: " "}
