@@ -1,5 +1,6 @@
 import numpy as np
 import torch
+import chess
 O, X = 1, -1
 
 def board_to_vec(board: np.ndarray, my_sign: int) -> np.ndarray:
@@ -26,3 +27,10 @@ class FrozenPolicyOpponent:
         action, _ = self.model.predict(obs, deterministic=True)
         return int(action)
 
+
+class RandomChessOpponent:
+    def act(self, board: chess.Board) -> int:
+        moves = list(board.legal_moves)
+        if not moves:
+            return None
+        return np.random.choice(moves)

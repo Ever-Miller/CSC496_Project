@@ -1,82 +1,33 @@
+import pickle
 import numpy as np
-import copy
 import torch
 import torch.nn as nn
 import matplotlib.pyplot as plt
-from stable_baselines3 import A2C
-from agents import RandomOpponent
 from models import *
 from environments import *
+from generate_expert import Trajectory
+from stable_baselines3 import DQN
 
+TOTAL_ITER = 1000
 policy_kwargs = {"net_arch": [64, 64], "activation_fn": nn.ReLU}
-TOTAL_ITER = 50
-GAMMA = 0.7
-SYNC_EVERY = 100
 
-class Trajectory:
-    def __init__(self, states, actions=None):
-        self.states = states 
-        self.actions = actions
+def load_expert_data(path):
+    with open(path, "rb") as f:
+        trajs = pickle.load(f)
+    return trajs
 
-    def __len__(self):
-        return len(self.states)
-
-    
-
-def load_expert():
-    env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
-    try:
-        expert_model = DQN.load("expert_dqn")
-        print("Loaded existing expert model")
-        return expert_model
-    except:
-        print("Training new expert DQN...")
-        expert_model = DQN("MlpPolicy", env, verbose=1, device="cpu", learning_rate=3e-4, policy_kwargs=policy_kwargs, tensorboard_log="./tensorboard_logs")
-
-    opponent = get_snapshot(expert_model)
-    env.set_opponent(opponent)
-
-    for i in range(10):
-        expert_model.learn(10000, tb_log_name="Expert Model")
-
-        opponent = get_snapshot(expert_model)
-        env.set_opponent(opponent)
-
-    expert_model.save("expert_dqn")
-    return expert_model
-
-
-def get_trajectory(agent):
-    states = []
-    obs, _ = env.reset()
-    done = False
-
-    while not done:
-        action, _ = agent.predict(obs)
-        action = int(action)
-
-        states.append(obs)
-        obs, _, done, _, _ = env.step(action)
-
-    states.append(obs)
-    return Trajectory(states)
-
-def get_snapshot(agent):
-    return FrozenPolicyOpponent(agent)
-
-
-def irl_loss(reward_model, expert_traj, agent_traj, gamma):
-    s_e = torch.as_tensor(expert_traj.states, dtype=torch.float32)
-    s_a = torch.as_tensor(agent_traj.states, dtype=torch.float32)
+def irl_loss(r, e_t, a_t, gam):
+    s_e = torch.as_tensor(np.array(e_t.states), dtype=torch.float32)
+    s_a = torch.as_tensor(np.array(a_t.states), dtype=torch.float32)
 
     Te = s_e.size(0)
     Ta = s_a.size(0)
 
-    discounts_e = gamma ** torch.arange(Te, dtype=torch.float32)
-    discounts_a = gamma ** torch.arange(Ta, dtype=torch.float32)
+    discounts_e = gam ** torch.arange(Te, dtype=torch.float32)
+    discounts_a = gam ** torch.arange(Ta, dtype=torch.float32)
 
-    r_e = reward_model(s_e).squeeze(-1)
-    r_a = reward_model(s_a).squeeze(-1)
+    r_e = r(s_e).squeeze(-1)
+    r_a = r(s_a).squeeze(-1)
 
     h_e = torch.sum(discounts_e * r_e)
     h_a = torch.sum(discounts_a * r_a)
@@ -84,35 +35,79 @@ def irl_loss(reward_model, expert_traj, agent_traj, gamma):
     loss = h_a - h_e
     return loss
 
+def get_trajectory(env, net):
+    done = False
+    states = []
+    actions = []
+
+    obs, _ = env.reset()
+    states.append(obs)
+    while not done:
+        probs = net.get_action_probs(obs, legal_mask=env.legal_mask())
+        a = np.random.choice(9, p=probs)
+        obs, r, done, _, info = env.step(int(a))
+        states.append(obs)
+        actions.append(a)
+    return Trajectory(states, actions)
+    
 
 
-env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
-reward_model = RewardModel(env.observation_space.shape[0], hidden_dim=64)
-optim = torch.optim.Adam(reward_model.parameters(), 1e-4)
-env = RewardEnv(env, reward_model)
+def train():
+    expert_trajs = load_expert_data("expert_traj_TTT.pkl")
+    env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
+    
+    reward_model = RewardModel(env.observation_space.shape[0], 64)
+    optim = torch.optim.Adam(reward_model.parameters(), lr=1e-4, weight_decay=1e-4)
+    
+    env = RewardEnv(env, reward_model)
+    
+    model = DQN("MlpPolicy", env, verbose=0, device="cpu", learning_rate=3e-3, 
+                    policy_kwargs=policy_kwargs, buffer_size=1000)
+    dqn = SoftmaxPolicyFromDQN(model)
+    
+    reward_model.train()
+    losses = []
+    
+    print("Starting IRL Training...")
+    for i in range(1, TOTAL_ITER + 1):
+        model.learn(1000)
 
-agent = A2C("MlpPolicy", env, verbose=1, gamma=0.7, policy_kwargs=policy_kwargs, tensorboard_log="./tensorboard_logs", learning_rate=3e-4)
-opponent = get_snapshot(agent)
-env.set_opponent(opponent)
+        a_traj = get_trajectory(env, dqn)
+        e_traj = np.random.choice(expert_trajs)
 
-expert = load_expert()
+        loss = irl_loss(reward_model, e_traj, a_traj, 0.99)
+        
+        losses.append(loss.item())
+        optim.zero_grad()
+        loss.backward()
+        optim.step()
+        
+        if i % 100 == 0:
+            print(f"Iter {i}: Loss = {np.mean(losses):.4f}")
 
-reward_model.train()
-for i in range(1, TOTAL_ITER + 1):
-    agent.learn(100, tb_log_name="A2C_agent_0") # Policy Iteration
+    wins = loss = draws = 0
+    for _ in range(100):
+        obs = None
+        done = False
 
-    expert_traj = get_trajectory(expert)
-    agent_traj = get_trajectory(agent)
+        obs, _ = env.reset()
+        while not done:
+            probs = dqn.get_action_probs(obs, legal_mask=env.legal_mask())
+            a = int(np.argmax(probs))
+            obs, r, done, _, info = env.step(int(a))
 
-    loss = irl_loss(reward_model, expert_traj, agent_traj, GAMMA)
+        winner, piece = info["winner"], info["agent_player"]
+        if winner == 0:
+            draws += 1
+        elif winner == piece:
+            wins += 1
+        else:
+            loss += 1
+    
+    print({"win_rate": wins / 100, "draw_rate": draws / 100, "loss_rate": loss / 100})
+    
+    plt.plot(np.arange(TOTAL_ITER), losses)
+    plt.show()
 
-    optim.zero_grad()
-    loss.backward()
-    optim.step()
-
-    opponent = get_snapshot(agent)
-    env.set_opponent(opponent)
-
-torch.save(reward_model.state_dict(), "reward_model.pth")
-
-
+if __name__ == "__main__":
+    train()

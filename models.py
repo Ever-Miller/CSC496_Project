@@ -19,6 +19,31 @@ class RewardModel(nn.Module):
     def forward(self, x):
         return self.net(x)
     
+class RewardModelChess(nn.Module):
+    def __init__(self):
+        super().__init__()
+
+        self.conv = nn.Sequential(
+            nn.Conv2d(16, 32, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(32, 16, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(kernel_size=2),
+            nn.Conv2d(16, 8, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.Flatten()
+        )
+        
+        self.linear = nn.Sequential(
+            nn.Linear(4 * 4 * 8, 64),
+            nn.ReLU(),
+            nn.Linear(64, 1),
+            nn.Tanh()
+        )
+
+    def forward(self, x):
+        return self.linear(self.conv(x))
+    
 
 
 class SoftmaxPolicyFromDQN:
@@ -61,3 +86,13 @@ class SoftmaxPolicyFromDQN:
         if deterministic:
             return int(np.argmax(probs))
         return int(np.random.choice(len(probs), p=probs))
+    
+
+r = RewardModelChess()
+s = 0
+for k, v in r.state_dict().items():
+    s += np.prod(v.shape)
+
+print(s)
+dummy = np.random.rand(1, 16, 8, 8)
+print(r(dummy))
