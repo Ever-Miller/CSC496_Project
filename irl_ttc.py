@@ -1,4 +1,3 @@
-import pickle
 import numpy as np
 import torch
 import torch.nn as nn
@@ -7,33 +6,12 @@ from models import *
 from environments import *
 from generate_expert import Trajectory
 from stable_baselines3 import DQN
+from irl_common import *
 
 TOTAL_ITER = 1000
 policy_kwargs = {"net_arch": [64, 64], "activation_fn": nn.ReLU}
 
-def load_expert_data(path):
-    with open(path, "rb") as f:
-        trajs = pickle.load(f)
-    return trajs
 
-def irl_loss(r, e_t, a_t, gam):
-    s_e = torch.as_tensor(np.array(e_t.states), dtype=torch.float32)
-    s_a = torch.as_tensor(np.array(a_t.states), dtype=torch.float32)
-
-    Te = s_e.size(0)
-    Ta = s_a.size(0)
-
-    discounts_e = gam ** torch.arange(Te, dtype=torch.float32)
-    discounts_a = gam ** torch.arange(Ta, dtype=torch.float32)
-
-    r_e = r(s_e).squeeze(-1)
-    r_a = r(s_a).squeeze(-1)
-
-    h_e = torch.sum(discounts_e * r_e)
-    h_a = torch.sum(discounts_a * r_a)
-
-    loss = h_a - h_e
-    return loss
 
 def get_trajectory(env, net):
     done = False
@@ -53,10 +31,10 @@ def get_trajectory(env, net):
 
 
 def train():
-    expert_trajs = load_expert_data("expert_traj_TTT.pkl")
+    expert_trajs = load_expert_data("data/expert_traj_TTT.pkl")
     env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
     
-    reward_model = RewardModel(env.observation_space.shape[0], 64)
+    reward_model = RewardModel(36, 64)
     optim = torch.optim.Adam(reward_model.parameters(), lr=1e-4, weight_decay=1e-4)
     
     env = RewardEnv(env, reward_model)

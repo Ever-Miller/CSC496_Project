@@ -26,12 +26,12 @@ def train_expert():
     expert_model = DQN("MlpPolicy", env, verbose=1, device="cpu", learning_rate=lr_schedule, 
                     policy_kwargs=policy_kwargs, tensorboard_log="./tensorboard_logs")
     expert_model.learn(total_timesteps=150_000, tb_log_name="expert_adapt", progress_bar=True)
-    expert_model.save("expert_dqn")
+    expert_model.save("data/expert_dqn")
 
 
 def test_wr():
     env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
-    expert = DQN.load("expert_dqn", env=env)
+    expert = DQN.load("data/expert_dqn", env=env)
     dqn = SoftmaxPolicyFromDQN(expert)
     total = 100
 
@@ -58,7 +58,7 @@ def test_wr():
 
 def gather_trajectories(N):
     env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
-    expert = DQN.load("expert_dqn", env=env)
+    expert = DQN.load("data/expert_dqn", env=env)
     dqn = SoftmaxPolicyFromDQN(expert)
 
     trajs = []
@@ -82,5 +82,5 @@ def gather_trajectories(N):
             trajs.append(Trajectory(states, actions))
             n += 1
     
-    with open("expert_traj_TTT.pkl", "wb") as f:
+    with open("data/expert_traj_TTT.pkl", "wb") as f:
         pickle.dump(trajs, f)

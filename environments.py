@@ -199,7 +199,7 @@ class ActionIndex:
     def delta_to_plane_idx(self, dr, dc, side, promo_flag=None):
         if side == chess.BLACK:  # black perspective
             dr, dc = -dr, -dc
-        for idx, (cdr, cdc, flag) in self.idx_to_code.items():
+        for idx, (cdr, cdc, flag) in self.idx_to_codes.items():
             if dr == cdr and dc == cdc and flag == promo_flag:
                 return idx
         return None

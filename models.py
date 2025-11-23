@@ -87,12 +87,3 @@ class SoftmaxPolicyFromDQN:
             return int(np.argmax(probs))
         return int(np.random.choice(len(probs), p=probs))
     
-
-r = RewardModelChess()
-s = 0
-for k, v in r.state_dict().items():
-    s += np.prod(v.shape)
-
-print(s)
-dummy = np.random.rand(1, 16, 8, 8)
-print(r(dummy))
