@@ -2,6 +2,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 from stable_baselines3 import DQN
+from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 
 
 class RewardModel(nn.Module):
@@ -45,6 +46,30 @@ class RewardModelChess(nn.Module):
         return self.linear(self.conv(x))
     
 
+class CustomChessCnn(BaseFeaturesExtractor):
+    def __init__(self, observation_space, features_dim=256):
+        super().__init__(observation_space, features_dim)
+        
+        self.conv = nn.Sequential(
+            nn.Conv2d(16, 32, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(32, 16, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(kernel_size=2),
+            nn.Conv2d(16, 8, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.Flatten()
+        )
+        
+        self.linear = nn.Sequential(
+            nn.Linear(4 * 4 * 8, 128),
+            nn.ReLU(),
+            nn.Linear(128, features_dim)
+        )
+    
+    def forward(self, obs):
+        return self.linear(self.conv(obs))
+        
 
 class SoftmaxPolicyFromDQN:
     def __init__(self, dqn_model: DQN, temp=1.0):

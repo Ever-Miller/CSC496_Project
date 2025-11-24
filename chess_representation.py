@@ -61,7 +61,18 @@ def delta_to_plane_idx(idx_to_code, dr, dc, side, promo_flag=None):
             return idx
     return None
 
-def board_to_planes(board: chess.Board):
+codes = build_action_space()
+idx_to_codes = build_plane_lists(codes)
+
+print(codes)
+print()
+print(idx_to_codes)
+
+indexer = ActionIndex()
+
+print(indexer.to_flat(23, 21))
+
+def _board_to_planes(board: chess.Board):
     planes = np.zeros((16, 8, 8), dtype=np.float32)
 
     order = [chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN, chess.KING]

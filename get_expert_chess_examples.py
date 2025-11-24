@@ -1,12 +1,13 @@
 import numpy as np
 import torch
+import pickle
 import chess
 import chess.pgn
 from environments import ActionIndex
 from generate_expert import Trajectory
 
 DATA_PATH = "data/lichess_elite_2022-01.pgn"
-NUM_GAMES = 3
+NUM_GAMES = 1000
 
 def obs(board, player):
     planes = board_to_planes(board)
@@ -45,40 +46,37 @@ def as_black(features):
     return swapped[:, ::-1, ::-1]
 
 a = ActionIndex()
-
 trajs = []
 with open(DATA_PATH, "r") as f:
     i = 0
     while i < NUM_GAMES:
         game = chess.pgn.read_game(f)
+        result = game.headers.get("Result", "*")
+
+        if result not in ["1-0", "0-1"]:
+            continue
+
+        winner_color = chess.WHITE if result == "1-0" else chess.BLACK
         board = game.board()
 
-        white_states, white_actions = [], []
-        black_states, black_actions = [], []
+        states, actions = [], []
 
         for move in game.mainline_moves():
-            states = white_states if board.turn == chess.WHITE else black_states
-            actions = white_actions if board.turn == chess.WHITE else black_actions
-            state = obs(board, board.turn)
-
-            src = move.from_square
-            dst = move.to_square
-            dr = (dst // 8) - (src // 8)
-            dc = (dst % 8) - (src % 8)
-
-            plane = a.delta_to_plane_idx(dr, dc, board.turn, move.promotion)
-
-            if plane is not None:
-                action = a.to_flat(src, plane)
-
-                states.append(state)
-                actions.append(action)
+            if board.turn == winner_color:
+                state = obs(board, board.turn)
+                
+                action = a.encode(move, board.turn)
+                if action is not None:
+                    states.append(state)
+                    actions.append(action)
 
             board.push(move)
         
-        if board.is_checkmate():
-            trajs.append([states, actions])
+        if len(states) > 10:
+            trajs.append(Trajectory(states, actions))
             print(f"Game {i}")
-            i += 1            
+            i += 1
 
-
+print(f"\nSaving {len(trajs)} expert trajectories...")
+with open("data/expert_trajs_C.pkl", "wb") as f:
+    pickle.dump(trajs, f)

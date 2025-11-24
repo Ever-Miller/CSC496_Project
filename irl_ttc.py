@@ -12,24 +12,6 @@ TOTAL_ITER = 1000
 policy_kwargs = {"net_arch": [64, 64], "activation_fn": nn.ReLU}
 
 
-
-def get_trajectory(env, net):
-    done = False
-    states = []
-    actions = []
-
-    obs, _ = env.reset()
-    states.append(obs)
-    while not done:
-        probs = net.get_action_probs(obs, legal_mask=env.legal_mask())
-        a = np.random.choice(9, p=probs)
-        obs, r, done, _, info = env.step(int(a))
-        states.append(obs)
-        actions.append(a)
-    return Trajectory(states, actions)
-    
-
-
 def train():
     expert_trajs = load_expert_data("data/expert_traj_TTT.pkl")
     env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
@@ -50,7 +32,7 @@ def train():
     for i in range(1, TOTAL_ITER + 1):
         model.learn(1000)
 
-        a_traj = get_trajectory(env, dqn)
+        a_traj = get_trajectory(env, dqn, 9)
         e_traj = np.random.choice(expert_trajs)
 
         loss = irl_loss(reward_model, e_traj, a_traj, 0.99)
