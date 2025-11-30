@@ -1,11 +1,18 @@
+"""
+models.py
+Defines neural network models for reward modeling and policy extraction
+"""
+
 import numpy as np
 import torch
 import torch.nn as nn
 from stable_baselines3 import DQN
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 
-
 class RewardModel(nn.Module):
+    """
+    Simple Reward model for Tic Tac Toe
+    """
     def __init__(self, obs_dim, hidden_dim):
         super().__init__()
         self.net = nn.Sequential(
@@ -21,24 +28,25 @@ class RewardModel(nn.Module):
         return self.net(x)
     
 class RewardModelChess(nn.Module):
+    """
+    CNN Reward model for Chess
+    """
     def __init__(self):
         super().__init__()
 
         self.conv = nn.Sequential(
             nn.Conv2d(16, 32, kernel_size=3, padding=1),
             nn.ReLU(),
-            nn.Conv2d(32, 16, kernel_size=3, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, padding=1),
             nn.ReLU(),
             nn.MaxPool2d(kernel_size=2),
-            nn.Conv2d(16, 8, kernel_size=3, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, padding=1),
             nn.ReLU(),
             nn.Flatten()
         )
         
         self.linear = nn.Sequential(
-            nn.Linear(4 * 4 * 8, 64),
-            nn.ReLU(),
-            nn.Linear(64, 1),
+            nn.Linear(4 * 4 * 32, 1),
             nn.Tanh()
         )
 
@@ -47,24 +55,25 @@ class RewardModelChess(nn.Module):
     
 
 class CustomChessCnn(BaseFeaturesExtractor):
+    """
+    Custom CNN feature extractor for Chess
+    """
     def __init__(self, observation_space, features_dim=256):
         super().__init__(observation_space, features_dim)
         
         self.conv = nn.Sequential(
             nn.Conv2d(16, 32, kernel_size=3, padding=1),
             nn.ReLU(),
-            nn.Conv2d(32, 16, kernel_size=3, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, padding=1),
             nn.ReLU(),
             nn.MaxPool2d(kernel_size=2),
-            nn.Conv2d(16, 8, kernel_size=3, padding=1),
+            nn.Conv2d(32, 32, kernel_size=3, padding=1),
             nn.ReLU(),
             nn.Flatten()
         )
         
         self.linear = nn.Sequential(
-            nn.Linear(4 * 4 * 8, 128),
-            nn.ReLU(),
-            nn.Linear(128, features_dim)
+            nn.Linear(4 * 4 * 32, features_dim)
         )
     
     def forward(self, obs):
@@ -72,18 +81,20 @@ class CustomChessCnn(BaseFeaturesExtractor):
         
 
 class SoftmaxPolicyFromDQN:
+    """
+    Extracts a softmax policy from a trained DQN model
+    """
     def __init__(self, dqn_model: DQN, temp=1.0):
-        self.m = dqn_model
+        self.policy = dqn_model.policy
         self.temp = temp
 
-    def update_model(self, model):
-        self.model = model
+    def update_policy(self, policy):
+        self.policy = policy
     
     @torch.no_grad()
     def q_values(self, obs):
-        policy = self.m.policy
-        obs_t, _ = policy.obs_to_tensor(obs)
-        q = policy.q_net(obs_t).squeeze(0).cpu().numpy()
+        obs_t, _ = self.policy.obs_to_tensor(obs)
+        q = self.policy.q_net(obs_t).squeeze(0).cpu().numpy()
         return q
 
     @torch.no_grad()

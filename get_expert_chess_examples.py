@@ -1,49 +1,28 @@
+"""
+get_expert_chess_examples.py
+Generates expert chess trajectories from expert PGN data
+"""
+
 import numpy as np
 import torch
 import pickle
 import chess
 import chess.pgn
-from environments import ActionIndex
-from generate_expert import Trajectory
+from irl_common import Trajectory
+from chess_utils import board_to_planes, as_black, ActionIndex
 
-DATA_PATH = "data/lichess_elite_2022-01.pgn"
+DATA_PATH = "data/lichess_elite_2021-12.pgn"
 NUM_GAMES = 1000
 
-def obs(board, player):
+def obs(board: chess.Board, player: chess.Color) -> np.ndarray:
+    """
+    Get observation planes for given board and player color
+    """
     planes = board_to_planes(board)
     if player == chess.BLACK:
         planes = as_black(planes)
 
     return planes.astype(np.float32)
-
-
-def board_to_planes(board):
-    planes = np.zeros((16, 8, 8), dtype=np.float32)
-    order = [chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN, chess.KING]
-
-    for i, pt in enumerate(order):
-        for sq in board.pieces(pt, chess.WHITE):
-            r, c = divmod(sq, 8)
-            planes[i, r, c] = 1.0
-        for sq in board.pieces(pt, chess.BLACK):
-            r, c = divmod(sq, 8)
-            planes[6+i, r, c] = 1.0
-
-    occW = planes[0:6].sum(axis=0) > 0
-    occB = planes[6:12].sum(axis=0) > 0
-    planes[12] = occW
-    planes[13] = occB
-    planes[14] = (occW | occB)
-    planes[15] = ~(occW | occB)
-
-    return planes
-
-def as_black(features):
-    swap_idx = list(range(16))
-    swap_idx[0:6], swap_idx[6:12] = swap_idx[6:12], swap_idx[0:6]
-    swap_idx[12], swap_idx[13] = 13, 12
-    swapped = features[swap_idx, :, :]
-    return swapped[:, ::-1, ::-1]
 
 a = ActionIndex()
 trajs = []

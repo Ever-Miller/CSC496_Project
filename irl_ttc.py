@@ -1,10 +1,15 @@
+"""
+irl_ttc.py
+IRL training for Tic-Tac-Toe using DQN and reward modeling.
+"""
+
 import numpy as np
 import torch
 import torch.nn as nn
 import matplotlib.pyplot as plt
 from models import *
 from environments import *
-from generate_expert import Trajectory
+from generate_expert_ttt import Trajectory
 from stable_baselines3 import DQN
 from irl_common import *
 
@@ -12,7 +17,10 @@ TOTAL_ITER = 1000
 policy_kwargs = {"net_arch": [64, 64], "activation_fn": nn.ReLU}
 
 
-def train():
+def train() -> None:
+    """
+    Train reward model via IRL in Tic Tac Toe environment
+    """
     expert_trajs = load_expert_data("data/expert_traj_TTT.pkl")
     env = MaskIllegalActionEnv(SelfPlayTicTacToe(RandomOpponent()))
     
@@ -45,6 +53,7 @@ def train():
         if i % 100 == 0:
             print(f"Iter {i}: Loss = {np.mean(losses):.4f}")
 
+    # Eval
     wins = loss = draws = 0
     for _ in range(100):
         obs = None

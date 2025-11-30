@@ -1,3 +1,8 @@
+"""
+irl_chess.py
+Implements IRL training loop for Chess environment
+"""
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -18,15 +23,17 @@ policy_kwargs = {
         "features_extractor_kwargs": {"features_dim": 256}
     }
 
+def train() -> None:
+    """
+    Train reward model via IRL in Chess environment
+    """
 
-
-def train():
     expert_trajs = load_expert_data("data/expert_trajs_C.pkl")
 
     reward_model = RewardModelChess().to(DEVICE)
     optim = torch.optim.Adam(reward_model.parameters(), lr=1e-4, weight_decay=1e-4)
 
-    def make_env():
+    def make_env() -> gym.Env:
         env = MaskIllegalActionEnv(SelfPlayChess(RandomChessOpponent()))
         env = RewardEnv(env, reward_model)
         return env
@@ -42,13 +49,13 @@ def train():
     print("Starting IRL Training...")
     for i in range(1, TOTAL_ITER + 1):
 
-        model.learn(10000)
+        model.learn(1, progress_bar=False)
 
         validation_env = vec_env.envs[0].env
         a_traj = get_trajectory(validation_env, dqn, 4672)
         e_traj = np.random.choice(expert_trajs)
 
-        loss_val = irl_loss(reward_model, e_traj, a_traj, gam=0.90)
+        loss_val = irl_loss(reward_model, e_traj, a_traj, gam=0.99)
         print(i, loss_val)
 
         losses.append(loss_val.item())

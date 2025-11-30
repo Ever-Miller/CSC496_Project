@@ -1,3 +1,8 @@
+"""
+environments.py
+Defines Gym environments and wrappers for Tic Tac Toe and Chess
+"""
+
 import numpy as np
 import torch
 import gymnasium as gym
@@ -15,12 +20,15 @@ WIN_TRIPLETS = [
     (0, 4, 8), (2, 4, 6)              # diags
 ]
 
-def check_winner(board: np.ndarray):
+def check_winner(board: np.ndarray) -> int:
+    """
+    Check for winner in Tic Tac Toe
+    """
     # board entries are in {-1, 0, +1}
     for a, b, c in WIN_TRIPLETS:
         s = board[a] + board[b] + board[c]
         if s == 3:
-            return +1
+            return 1
         if s == -3:
             return -1
     if not (board == 0).any():
@@ -28,9 +36,15 @@ def check_winner(board: np.ndarray):
     return None
 
 def legal_moves(board: np.ndarray):
+    """
+    Return list of legal moves for Tic Tac Toe
+    """
     return np.flatnonzero(board == 0)
 
 class SelfPlayTicTacToe(gym.Env):
+    """
+    Self-Play Tic Tac Toe environment
+    """
     def __init__(self, opponent=None, start_random=True):
         super().__init__()
         self.observation_space = gym.spaces.Box(low=0.0, high=1.0, shape=(36,), dtype=np.float32)
@@ -38,21 +52,32 @@ class SelfPlayTicTacToe(gym.Env):
         self.opponent = opponent if opponent is not None else RandomOpponent()
         self.start_random = start_random
         self.board = np.zeros(9, dtype=np.int8)
-        self.agent_player = +1
+        self.agent_player = 1
         self.winner = None
 
-    def legal_mask(self):
+    def legal_mask(self) -> np.ndarray:
+        """
+        Return legal move mask for Tic Tac Toe
+        """
         m = np.zeros(9, dtype=bool)
         m[self.board == 0] = True
         return m
 
-    def set_opponent(self, opponent):
+    def set_opponent(self, opponent) -> None:
+        """
+        Set the opponent agent"""
         self.opponent = opponent
 
-    def _obs(self):
+    def _obs(self) -> np.ndarray:
+        """
+        Return current state observation
+        """
         return board_to_vec(self.board, self.agent_player)
 
-    def reset(self, seed=None, options=None):
+    def reset(self, seed=None, options=None) -> tuple:
+        """
+        Reset environment state and variables
+        """
         super().reset(seed=seed)
         self.board[:] = 0
         self.winner = None
@@ -64,11 +89,15 @@ class SelfPlayTicTacToe(gym.Env):
             self.winner = check_winner(self.board)
         return self._obs(), {}
 
-    def step(self, action):
+    def step(self, action: int) -> tuple:
+        """
+        Take a step in the environment given an action
+        """
         terminated = False
         truncated = False
         reward = -0.1
 
+        # Agent Move
         agent_move = int(action)
         self.board[agent_move] = self.agent_player
 
@@ -77,7 +106,8 @@ class SelfPlayTicTacToe(gym.Env):
             reward = 10.0 if self.winner == self.agent_player else 0.0
             terminated = True
             return self._obs(), reward, terminated, truncated, {"winner": self.winner, "agent_player": self.agent_player}
-
+        
+        # Opponent Move
         opp_move = self.opponent.act(self.board.copy(), player_sign=-self.agent_player)
         self.board[opp_move] = -self.agent_player
         
@@ -88,7 +118,10 @@ class SelfPlayTicTacToe(gym.Env):
 
         return self._obs(), reward, terminated, truncated, {"winner": self.winner, "agent_player": self.agent_player}
 
-    def render(self):
+    def render(self) -> None:
+        """
+        Render the current board state to console
+        """
         symbols = {+1: "O", -1: "X", 0: " "}
         rows = []
         for r in range(3):
@@ -96,24 +129,26 @@ class SelfPlayTicTacToe(gym.Env):
             rows.append("|".join(row))
         print("\n-+-+-\n".join(rows))
 
-
-
-
 class MaskIllegalActionEnv(gym.Wrapper):
-    def __init__(self, env):
+    """
+    Gym Wrapper to mask illegal actions"""
+    def __init__(self, env: gym.Env):
         super().__init__(env)
 
-    def step(self, action):
+    def step(self, action: int):
+        """
+        Step with action masking for illegal actions
+        """
         mask = self.env.legal_mask()
         if not mask[int(action)]:
             legal = np.flatnonzero(mask)
             action = int(np.random.choice(legal))
         return self.env.step(action)
     
-    def legal_mask(self):
+    def legal_mask(self) -> np.ndarray:
         return self.env.legal_mask()
     
-    def set_opponent(self, opponent):
+    def set_opponent(self, opponent) -> None:
         return self.env.set_opponent(opponent)
     
     @property
@@ -125,16 +160,22 @@ class MaskIllegalActionEnv(gym.Wrapper):
         return self.env.agent_player
 
 class RewardEnv(gym.Wrapper):
-    def __init__(self, env, reward_model):
+    """
+    Gym Wrapper to replace environment rewards with learned reward model
+    """
+    def __init__(self, env: gym.Env, reward_model: nn.Module):
         super().__init__(env)
         self.env = env
         self.reward_model = reward_model
         self._last_obs = None
 
-    def legal_mask(self):
+    def legal_mask(self) -> np.ndarray:
         return self.env.legal_mask()
 
-    def get_reward(self):
+    def get_reward(self) -> float:
+        """
+        Get reward from learned reward model for last observation
+        """
         with torch.no_grad():
             if isinstance(self.reward_model, RewardModelChess):
                 r = float(self.reward_model(torch.as_tensor(self._last_obs, dtype=torch.float32, device=DEVICE).unsqueeze(0)))
@@ -142,14 +183,17 @@ class RewardEnv(gym.Wrapper):
                 r = float(self.reward_model(torch.as_tensor(self._last_obs, dtype=torch.float32, device=DEVICE)))
         return r
 
-    def reset(self, **kwargs):
+    def reset(self, **kwargs) -> tuple:
         self._last_obs, info = self.env.reset()
         return self._last_obs, info
     
-    def set_opponent(self, opponent):
+    def set_opponent(self, opponent) -> None:
         return self.env.set_opponent(opponent)
 
-    def step(self, action):
+    def step(self, action: int) -> tuple:
+        """
+        Step with reward from learned reward model
+        """
         with torch.no_grad():
             if isinstance(self.reward_model, RewardModelChess):
                 r = float(self.reward_model(torch.as_tensor(self._last_obs, dtype=torch.float32, device=DEVICE).unsqueeze(0)))
@@ -163,6 +207,9 @@ class RewardEnv(gym.Wrapper):
 # -------------------------------------------------CHESS-------------------------------------------- #
 
 class SelfPlayChess(gym.Env):
+    """
+    Self-Play Chess environment
+    """
     def __init__(self, opponent=None, start_random=True):
         super().__init__()
         self.observation_space = gym.spaces.Box(low=0.0, high=1.0, shape=(16, 8, 8), dtype=np.float32)
@@ -171,9 +218,12 @@ class SelfPlayChess(gym.Env):
         self.board = chess.Board()
         self.indexer = ActionIndex()
         self.agent_player = chess.WHITE
-        self.move_count =  0
+        self.move_count = 0
 
-    def reset(self, seed=None, options=None, fen=chess.STARTING_FEN):
+    def reset(self, seed=None, options=None, fen=chess.STARTING_FEN) -> tuple:
+        """
+        Reset environment state and variables
+        """
         super().reset(seed=seed)
         self.move_count = 0
         self.board = chess.Board(fen)
@@ -185,7 +235,7 @@ class SelfPlayChess(gym.Env):
         return self._obs(), {}
     
     
-    def step(self, action):
+    def step(self, action: int) -> tuple:
         if self.move_count > 100:
             return self._obs(), 0.0, True, False, {}
 
@@ -194,6 +244,7 @@ class SelfPlayChess(gym.Env):
         
         self.move_count += 1
         
+        # Agent Move
         move = self.indexer.decode(int(action), self.board)
         if move is None or move not in self.board.legal_moves:
             return self._obs(), -10.0, True, False, {}
@@ -204,7 +255,12 @@ class SelfPlayChess(gym.Env):
             return self._obs(), 10.0, True, False, {}
         if self.board.is_stalemate():
             return self._obs(), 0.0, True, False, {}
+        if self.move_count > 100:
+            return self._obs(), 0.0, True, False, {}
+        if self.board.can_claim_draw():
+            return self._obs(), 0.0, True, False, {}
         
+        # Opponent Move
         opp_move = self.opponent.act(self.board)
         self.board.push(opp_move)
 
@@ -215,15 +271,20 @@ class SelfPlayChess(gym.Env):
         
         return self._obs(), 0.0, False, False, {}
     
-
-    def _obs(self):
+    def _obs(self) -> np.ndarray:
+        """
+        Return current state observation
+        """
         planes = board_to_planes(self.board)
         if self.agent_player == chess.BLACK:
             planes = as_black(planes)
         
         return planes.astype(np.float32)
     
-    def legal_mask(self):
+    def legal_mask(self) -> np.ndarray:
+        """
+        Return legal move mask for Chess
+        """
         mask = np.zeros(4672, dtype=bool)
         
         for move in self.board.legal_moves:
