@@ -9,7 +9,6 @@ import torch.nn as nn
 import numpy as np
 from models import SoftmaxPolicyFromDQN
 import gymnasium as gym
-from generate_expert_ttt import Trajectory\
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 

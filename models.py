@@ -6,7 +6,7 @@ Defines neural network models for reward modeling and policy extraction
 import numpy as np
 import torch
 import torch.nn as nn
-from stable_baselines3 import DQN
+from stable_baselines3 import DQN, A2C
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 
 class RewardModel(nn.Module):
@@ -58,22 +58,22 @@ class CustomChessCnn(BaseFeaturesExtractor):
     """
     Custom CNN feature extractor for Chess
     """
-    def __init__(self, observation_space, features_dim=256):
+    def __init__(self, observation_space, features_dim=512):
         super().__init__(observation_space, features_dim)
         
         self.conv = nn.Sequential(
-            nn.Conv2d(16, 32, kernel_size=3, padding=1),
+            nn.Conv2d(16, 64, kernel_size=3, padding=1),
             nn.ReLU(),
-            nn.Conv2d(32, 32, kernel_size=3, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, padding=1),
             nn.ReLU(),
             nn.MaxPool2d(kernel_size=2),
-            nn.Conv2d(32, 32, kernel_size=3, padding=1),
+            nn.Conv2d(64, 64, kernel_size=3, padding=1),
             nn.ReLU(),
             nn.Flatten()
         )
         
         self.linear = nn.Sequential(
-            nn.Linear(4 * 4 * 32, features_dim)
+            nn.Linear(4 * 4 * 64, features_dim)
         )
     
     def forward(self, obs):
@@ -119,6 +119,59 @@ class SoftmaxPolicyFromDQN:
     @torch.no_grad()
     def sample_action(self, obs, legal_mask, deterministic=False):
         probs = self.get_action_probs(obs, legal_mask)
+        if deterministic:
+            return int(np.argmax(probs))
+        return int(np.random.choice(len(probs), p=probs))
+    
+
+class SoftmaxPolicyFromA2C:
+    """
+    Extracts a softmax policy from a trained DQN model
+    """
+    def __init__(self, model: A2C, temp=1.0):
+        self.policy = model.policy
+        self.temp = temp
+
+    def update_policy(self, policy):
+        self.policy = policy
+
+    def get_logits(self, obs):
+        """
+        Get raw logits (unnormalized scores) from the Actor network.
+        """
+        obs_t, _ = self.policy.obs_to_tensor(obs)
+        distribution = self.policy.get_distribution(obs_t)
+        return distribution.distribution.logits.cpu().numpy().squeeze(0)
+
+    @torch.no_grad()
+    def get_action_probs(self, obs, legal_mask):
+        """
+        Convert logits to probabilities with masking and temperature scaling.
+        """
+        logits = self.get_logits(obs)
+        mask = np.asarray(legal_mask, dtype=bool)
+
+        logits[~mask] = -1e9
+
+        scaled_logits = logits / self.temp
+
+        z = scaled_logits - scaled_logits.max()
+        expv = np.exp(z)
+        
+        probs = expv / expv.sum()
+        
+        if not np.isfinite(probs).all():
+            ids = np.flatnonzero(mask)
+            p = np.zeros_like(logits)
+            p[ids] = 1.0 / max(1, len(ids))
+            return p
+            
+        return probs
+
+    @torch.no_grad()
+    def sample_action(self, obs, legal_mask, deterministic=False):
+        probs = self.get_action_probs(obs, legal_mask)
+        
         if deterministic:
             return int(np.argmax(probs))
         return int(np.random.choice(len(probs), p=probs))

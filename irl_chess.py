@@ -10,17 +10,18 @@ import matplotlib.pyplot as plt
 from models import *
 from environments import *
 from stable_baselines3 import DQN
+from stable_baselines3 import A2C
 from irl_common import *
 from stable_baselines3.common.vec_env import DummyVecEnv
 from stable_baselines3.common.env_util import make_vec_env
 
-TOTAL_ITER = 1000
+TOTAL_ITER = 500
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 N_ENVS = 4
 policy_kwargs = {
         "activation_fn": nn.ReLU,
         "features_extractor_class": CustomChessCnn,
-        "features_extractor_kwargs": {"features_dim": 256}
+        "features_extractor_kwargs": {"features_dim": 512}
     }
 
 def train() -> None:
@@ -31,7 +32,7 @@ def train() -> None:
     expert_trajs = load_expert_data("data/expert_trajs_C.pkl")
 
     reward_model = RewardModelChess().to(DEVICE)
-    optim = torch.optim.Adam(reward_model.parameters(), lr=1e-4, weight_decay=1e-4)
+    optim = torch.optim.Adam(reward_model.parameters(), lr=1e-4, weight_decay=1e-3)
 
     def make_env() -> gym.Env:
         env = MaskIllegalActionEnv(SelfPlayChess(RandomChessOpponent()))
@@ -40,22 +41,28 @@ def train() -> None:
 
     vec_env = make_vec_env(make_env, n_envs=N_ENVS, vec_env_cls=DummyVecEnv)
 
-    model = DQN("CnnPolicy", vec_env, verbose=0, device="cpu", learning_rate=3e-3,
-                policy_kwargs=policy_kwargs, buffer_size=5000)
-    dqn = SoftmaxPolicyFromDQN(model)
+    model = A2C("CnnPolicy", vec_env, verbose=1, device="cpu", learning_rate=3e-3,
+                policy_kwargs=policy_kwargs)
+    dqn = SoftmaxPolicyFromA2C(model)
     reward_model.train()
     losses = []
 
     print("Starting IRL Training...")
     for i in range(1, TOTAL_ITER + 1):
 
-        model.learn(1, progress_bar=False)
+        model.learn(10000, progress_bar=True)
 
         validation_env = vec_env.envs[0].env
-        a_traj = get_trajectory(validation_env, dqn, 4672)
-        e_traj = np.random.choice(expert_trajs)
+        BATCH_SIZE = 10
+        batch_losses = []
+        for _ in range(BATCH_SIZE):
+            a_traj = get_trajectory(validation_env, dqn, 4672) 
+            e_traj = np.random.choice(expert_trajs)
 
-        loss_val = irl_loss(reward_model, e_traj, a_traj, gam=0.99)
+            l = irl_loss(reward_model, e_traj, a_traj, gam=0.9)
+            batch_losses.append(l)
+        
+        loss_val = torch.stack(batch_losses).mean()
         print(i, loss_val)
 
         losses.append(loss_val.item())
