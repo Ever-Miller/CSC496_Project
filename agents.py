@@ -58,10 +58,7 @@ class FrozenPolicyOpponent:
         """
         Take action according to current policy
         """
-        obs = board_to_vec(board, player_sign)
-        probs = self.policy.get_action_probs(obs, legal_mask=legal_mask(board))
-        a = np.random.choice(len(probs), p=probs)
-        return int(a)
+        return self.policy.sample_action(board_to_planes(board), legal_mask(board), deterministic=False)
 
 
 class RandomChessOpponent:

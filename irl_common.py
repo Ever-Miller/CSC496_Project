@@ -71,3 +71,25 @@ def irl_loss(r: nn.Module, e_t: Trajectory, a_t: Trajectory, gam: float) -> torc
 
     loss = h_a - h_e
     return loss
+
+def irl_loss_mean(r: nn.Module, e_t: Trajectory, a_t: Trajectory, gam: float) -> torch.Tensor:
+    """
+    Compute IRL loss between expert and agent trajectories using mean rewards
+    """
+    s_e = torch.as_tensor(np.array(e_t.states), dtype=torch.float32, device=DEVICE)
+    s_a = torch.as_tensor(np.array(a_t.states), dtype=torch.float32, device=DEVICE)
+
+    Te = s_e.size(0)
+    Ta = s_a.size(0)
+
+    discounts_e = gam ** torch.arange(Te, dtype=torch.float32, device=DEVICE)
+    discounts_a = gam ** torch.arange(Ta, dtype=torch.float32, device=DEVICE)
+
+    r_e = r(s_e).squeeze(-1)
+    r_a = r(s_a).squeeze(-1)
+
+    h_e = torch.mean(discounts_e * r_e)
+    h_a = torch.mean(discounts_a * r_a)
+
+    loss = h_a - h_e
+    return loss
