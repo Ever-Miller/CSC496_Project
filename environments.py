@@ -220,6 +220,9 @@ class SelfPlayChess(gym.Env):
         self.agent_player = chess.WHITE
         self.move_count = 0
 
+    def set_opponent(self, opponent) -> None:
+        self.opponent = opponent
+
     def reset(self, seed=None, options=None, fen=chess.STARTING_FEN) -> tuple:
         """
         Reset environment state and variables

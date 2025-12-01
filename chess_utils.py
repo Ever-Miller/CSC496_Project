@@ -51,7 +51,7 @@ class ActionIndex:
             for dr, dc in promo_dirs:
                 codes.append((dr, dc, flag))
         return codes
-
+    
     def encode(self, move: chess.Move, turn: chess.Color) -> int:
         """
         Encode chess.Move to flat action index (0-4671)

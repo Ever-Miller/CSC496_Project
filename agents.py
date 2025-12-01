@@ -28,11 +28,12 @@ def legal_moves(board: np.ndarray):
     return np.flatnonzero(board == 0)
 
 
-def legal_mask(board: chess.Board):
+def legal_mask(board: chess.Board, action_index: ActionIndex) -> np.ndarray:
         mask = np.zeros(4672, dtype=bool)
+        a = ActionIndex()
         
         for move in board.legal_moves:
-            flat_idx = ActionIndex.encode(move, board.turn)
+            flat_idx = a.encode(move, board.turn)
             if flat_idx is not None:
                 mask[flat_idx] = True
         return mask
@@ -41,7 +42,7 @@ class RandomOpponent:
     """
     Random Tic Tac Toe opponent
     """
-    def act(self, board: np.ndarray, player_sign: int) -> int:
+    def act(self, board: np.ndarray, player_sign: int = None) -> int:
         """
         Sample a random legal move
         """
@@ -51,14 +52,17 @@ class FrozenPolicyOpponent:
     """
     Opponent that uses a frozen RL policy
     """
-    def __init__(self, policy: SoftmaxPolicyFromDQN):
+    def __init__(self, policy: SoftmaxPolicyFromDQN, action_index: ActionIndex) -> None:
         self.policy = policy
+        self.a = action_index
 
-    def act(self, board: chess.Board, player_sign: int) -> int:
+    def act(self, board: chess.Board, player_sign: int = None) -> int:
         """
         Take action according to current policy
         """
-        return self.policy.sample_action(board_to_planes(board), legal_mask(board), deterministic=False)
+        idx = self.policy.sample_action(board_to_planes(board), legal_mask(board, self.a), deterministic=False)
+        move = self.a.decode(idx, board)
+        return move
 
 
 class RandomChessOpponent:

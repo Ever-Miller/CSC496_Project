@@ -11,7 +11,7 @@ import chess.pgn
 from irl_common import Trajectory
 from chess_utils import board_to_planes, as_black, ActionIndex
 
-DATA_PATH = "data/lichess_elite_2021-12.pgn"
+DATA_PATH = "data/lichess_elite_2022-01.pgn"
 NUM_GAMES = 1000
 
 def obs(board: chess.Board, player: chess.Color) -> np.ndarray:
