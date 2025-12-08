@@ -2,3 +2,4 @@ stable-baselines-3
 gymnasium
 numpy
 torch
+chess
